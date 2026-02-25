@@ -424,4 +424,299 @@
             
             const newTitle = prompt("Enter new chat name:", chat.title);
             if (newTitle !== null && newTitle.trim() !== "") {
-      
+                chat.title = newTitle.trim();
+                saveState();
+                renderChatList();
+                if (state.currentChatId === id) {
+                    document.getElementById('current-chat-title').textContent = chat.title;
+                }
+            }
+        }
+
+        function renderChatList() {
+            const listContainer = document.getElementById('chat-list');
+            listContainer.innerHTML = '';
+            
+            state.chats.forEach(chat => {
+                const isActive = chat.id === state.currentChatId;
+                const btn = document.createElement('div');
+                btn.className = group flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors ${isActive ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/50 dark:hover:bg-gray-800'};
+                btn.onclick = () => selectChat(chat.id);
+                
+                btn.innerHTML = 
+                    <div class="flex items-center gap-3 truncate max-w-[75%]">
+                        <i class="far fa-message text-sm"></i>
+                        <span class="truncate text-sm">${escapeHTML(chat.title)}</span>
+                    </div>
+                    <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button onclick="renameChat(event, '${chat.id}')" class="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><i class="fas fa-edit text-xs"></i></button>
+                        <button onclick="deleteChat(event, '${chat.id}')" class="p-1 text-gray-400 hover:text-red-500"><i class="fas fa-trash-alt text-xs"></i></button>
+                    </div>
+                ;
+                listContainer.appendChild(btn);
+            });
+        }
+
+        /**
+         * CURRENT CHAT RENDERING
+         */
+        function toggleSystemPrompt() {
+            const container = document.getElementById('system-prompt-container');
+            container.classList.toggle('hidden');
+        }
+
+        function saveSystemPrompt() {
+            const chat = state.chats.find(c => c.id === state.currentChatId);
+            if (chat) {
+                chat.systemPrompt = document.getElementById('system-prompt-input').value;
+                saveState();
+                toggleSystemPrompt();
+            }
+        }
+
+        function renderCurrentChat() {
+            const chat = state.chats.find(c => c.id === state.currentChatId);
+            if (!chat) return;
+
+            document.getElementById('current-chat-title').textContent = chat.title;
+            document.getElementById('system-prompt-input').value = chat.systemPrompt || '';
+            document.getElementById('system-prompt-container').classList.add('hidden');
+            
+            const container = document.getElementById('chat-container');
+            container.innerHTML = '';
+
+            if (chat.messages.length === 0) {
+                container.innerHTML = 
+                    <div class="flex-1 flex flex-col items-center justify-center text-center opacity-60 mt-20">
+                        <i class="fas fa-sparkles text-5xl mb-6 text-blue-500"></i>
+                        <h2 class="text-3xl font-semibold mb-2 text-gray-800 dark:text-gray-200">How can I help you today?</h2>
+                        <p class="text-sm">Model: ${state.settings.model.split('/').pop()}</p>
+                    </div>
+                ;
+                return;
+            }
+
+            chat.messages.forEach(msg => appendMessageToDOM(msg.role, msg.content, false));
+            scrollToBottom();
+        }
+        function appendMessageToDOM(role, content, isStreaming = false) {
+            const container = document.getElementById('chat-container');
+            
+            // Remove empty state if present
+            const emptyState = container.querySelector('.opacity-60');
+            if (emptyState) emptyState.remove();
+
+            const wrapper = document.createElement('div');
+            wrapper.className = flex w-full ${role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in;
+
+            const bubble = document.createElement('div');
+            
+            if (role === 'user') {
+                bubble.className = "bg-blue-100 dark:bg-blue-900/40 text-gray-800 dark:text-gray-100 rounded-3xl py-3 px-5 max-w-[85%] shadow-sm prose prose-sm dark:prose-invert break-words";
+                bubble.textContent = content; // raw text for user
+            } else {
+                // Assistant styling (Gemini style - clean background)
+                bubble.className = "text-gray-800 dark:text-gray-100 py-2 px-2 max-w-[100%] md:max-w-[90%] prose prose-sm dark:prose-invert break-words w-full";
+                
+                // Content wrapper to allow cursor appending
+                const contentDiv = document.createElement('div');
+                contentDiv.className = "markdown-body";
+                contentDiv.innerHTML = content ? marked.parse(content) : '';
+                
+                if (isStreaming) {
+                    bubble.id = "streaming-response";
+                    const cursor = document.createElement('span');
+                    cursor.className = "cursor-blink";
+                    contentDiv.appendChild(cursor);
+                }
+                
+                bubble.appendChild(contentDiv);
+            }
+
+            wrapper.appendChild(bubble);
+            container.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        function updateStreamingDOM(content) {
+            const bubble = document.getElementById('streaming-response');
+            if (bubble) {
+                const contentDiv = bubble.querySelector('.markdown-body');
+                if (contentDiv) {
+                    contentDiv.innerHTML = marked.parse(content) + '<span class="cursor-blink"></span>';
+                    
+                    // Code block syntax highlighting styling adjustments post-render
+                    const preBlocks = contentDiv.querySelectorAll('pre');
+                    preBlocks.forEach(pre => {
+                        pre.classList.add('relative', 'group');
+                    });
+                }
+                scrollToBottom();
+            }
+        }
+
+        function finishStreamingDOM(content) {
+            const bubble = document.getElementById('streaming-response');
+            if (bubble) {
+                bubble.removeAttribute('id');
+                const contentDiv = bubble.querySelector('.markdown-body');
+                if (contentDiv) {
+                    contentDiv.innerHTML = marked.parse(content);
+                }
+            }
+        }
+
+        /**
+         * COMMUNICATION LOGIC
+         */
+        function handleEnter(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+            }
+        }
+
+        async function handleSend() {
+            if (state.isStreaming) return;
+            
+            const inputEl = document.getElementById('user-input');
+            const content = inputEl.value.trim();
+            if (!content) return;
+
+            if (!state.settings.apiKey) {
+                alert("Please configure your OpenRouter API Key in Settings first.");
+                openSettings();
+                return;
+            }
+
+            // UI Updates
+            inputEl.value = '';
+            inputEl.style.height = 'auto';
+            document.getElementById('send-btn').disabled = true;
+            
+            const chat = state.chats.find(c => c.id === state.currentChatId);
+            if (!chat) return;
+            // Add user message
+            const userMsg = { role: 'user', content: content };
+            chat.messages.push(userMsg);
+            
+            // Generate title on first message
+            if (chat.messages.length === 1) {
+                chat.title = content.substring(0, 30) + (content.length > 30 ? "..." : "");
+                renderChatList();
+                document.getElementById('current-chat-title').textContent = chat.title;
+            }
+
+            saveState();
+            appendMessageToDOM('user', content);
+            
+            // Prep Assistant message slot
+            appendMessageToDOM('assistant', '', true);
+            state.isStreaming = true;
+
+            await callOpenRouter(chat);
+        }
+
+        async function callOpenRouter(chat) {
+            let fullResponse = "";
+            const apiMessages = [];
+
+            // Add system prompt if exists
+            if (chat.systemPrompt) {
+                apiMessages.push({ role: 'system', content: chat.systemPrompt });
+            }
+
+            // Append chat history
+            apiMessages.push(...chat.messages);
+
+            try {
+                const response = await fetch(ENDPOINT, {
+                    method: "POST",
+                    headers: {
+                        "Authorization": Bearer ${state.settings.apiKey},
+                        "Content-Type": "application/json",
+                        "HTTP-Referer": window.location.href, // Required by OpenRouter
+                        "X-Title": "Universal AI UI"
+                    },
+                    body: JSON.stringify({
+                        model: state.settings.model,
+                        messages: apiMessages,
+                        stream: true
+                    })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    throw new Error(errData.error?.message || HTTP ${response.status}: ${response.statusText});
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let buffer = "";
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split("\n");
+                    buffer = lines.pop(); // Keep incomplete line
+
+                    for (const line of lines) {
+                        const trimmedLine = line.trim();
+                        if (!trimmedLine || trimmedLine === "data: [DONE]") continue;
+                        
+                        if (trimmedLine.startsWith("data: ")) {
+                            const dataStr = trimmedLine.substring(6);
+                            try {
+                                const data = JSON.parse(dataStr);
+                                const token = data.choices?.[0]?.delta?.content || "";
+                                if (token) {
+                                    fullResponse += token;
+                                    updateStreamingDOM(fullResponse);
+                                }
+                            } catch (e) {
+                                console.error("Error parsing stream chunk:", dataStr);
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error("API Error:", error);
+                fullResponse += \n\n**Error:** ${error.message}. Please check your API key and network connection.;
+                updateStreamingDOM(fullResponse);
+            } finally {
+                state.isStreaming = false;
+                document.getElementById('send-btn').disabled = false;
+                
+                // Finalize DOM
+                finishStreamingDOM(fullResponse);
+                
+                // Save Assistant message to state
+                chat.messages.push({ role: 'assistant', content: fullResponse });
+                saveState();
+                
+                // Focus input
+                if (window.innerWidth > 768) {
+                    document.getElementById('user-input').focus();
+                }
+            }
+        }
+
+        /**
+         * UTILS
+         */
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, 
+                tag => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                }[tag])
+            );
+        }
+    </script>
+</body>
+</html>
