@@ -440,10 +440,10 @@
             state.chats.forEach(chat => {
                 const isActive = chat.id === state.currentChatId;
                 const btn = document.createElement('div');
-                btn.className = group flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors ${isActive ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/50 dark:hover:bg-gray-800'};
+                btn.className = `group flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors ${isActive ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/50 dark:hover:bg-gray-800'}`;
                 btn.onclick = () => selectChat(chat.id);
                 
-                btn.innerHTML = 
+                btn.innerHTML = `
                     <div class="flex items-center gap-3 truncate max-w-[75%]">
                         <i class="far fa-message text-sm"></i>
                         <span class="truncate text-sm">${escapeHTML(chat.title)}</span>
@@ -452,7 +452,7 @@
                         <button onclick="renameChat(event, '${chat.id}')" class="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><i class="fas fa-edit text-xs"></i></button>
                         <button onclick="deleteChat(event, '${chat.id}')" class="p-1 text-gray-400 hover:text-red-500"><i class="fas fa-trash-alt text-xs"></i></button>
                     </div>
-                ;
+                `;
                 listContainer.appendChild(btn);
             });
         }
@@ -486,19 +486,20 @@
             container.innerHTML = '';
 
             if (chat.messages.length === 0) {
-                container.innerHTML = 
+                container.innerHTML = `
                     <div class="flex-1 flex flex-col items-center justify-center text-center opacity-60 mt-20">
                         <i class="fas fa-sparkles text-5xl mb-6 text-blue-500"></i>
                         <h2 class="text-3xl font-semibold mb-2 text-gray-800 dark:text-gray-200">How can I help you today?</h2>
                         <p class="text-sm">Model: ${state.settings.model.split('/').pop()}</p>
                     </div>
-                ;
+                `;
                 return;
             }
 
             chat.messages.forEach(msg => appendMessageToDOM(msg.role, msg.content, false));
             scrollToBottom();
         }
+
         function appendMessageToDOM(role, content, isStreaming = false) {
             const container = document.getElementById('chat-container');
             
@@ -507,7 +508,7 @@
             if (emptyState) emptyState.remove();
 
             const wrapper = document.createElement('div');
-            wrapper.className = flex w-full ${role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in;
+            wrapper.className = `flex w-full ${role === 'user' ? 'justify-end' : 'justify-start'} animate-fade-in`;
 
             const bubble = document.createElement('div');
             
@@ -596,6 +597,7 @@
             
             const chat = state.chats.find(c => c.id === state.currentChatId);
             if (!chat) return;
+
             // Add user message
             const userMsg = { role: 'user', content: content };
             chat.messages.push(userMsg);
@@ -633,7 +635,7 @@
                 const response = await fetch(ENDPOINT, {
                     method: "POST",
                     headers: {
-                        "Authorization": Bearer ${state.settings.apiKey},
+                        "Authorization": `Bearer ${state.settings.apiKey}`,
                         "Content-Type": "application/json",
                         "HTTP-Referer": window.location.href, // Required by OpenRouter
                         "X-Title": "Universal AI UI"
@@ -647,7 +649,7 @@
 
                 if (!response.ok) {
                     const errData = await response.json().catch(() => ({}));
-                    throw new Error(errData.error?.message || HTTP ${response.status}: ${response.statusText});
+                    throw new Error(errData.error?.message || `HTTP ${response.status}: ${response.statusText}`);
                 }
 
                 const reader = response.body.getReader();
@@ -683,7 +685,7 @@
                 }
             } catch (error) {
                 console.error("API Error:", error);
-                fullResponse += \n\n**Error:** ${error.message}. Please check your API key and network connection.;
+                fullResponse += `\n\n**Error:** ${error.message}. Please check your API key and network connection.`;
                 updateStreamingDOM(fullResponse);
             } finally {
                 state.isStreaming = false;
